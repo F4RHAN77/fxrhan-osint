@@ -17,8 +17,8 @@ Uploads are limited to 5 MB. Each imported dataset receives its own internal phy
 1. Worker name: `fxrhan-osint-api`.
 2. Open Worker > Settings > Bindings. Add a D1 database binding named exactly `DB` and select `fxrhan-osint-db`.
 3. Open Worker > Edit Code. Replace the Hello World code with the complete contents of `worker.js` from this repository, then Deploy.
-4. Open Worker > Settings > Variables and Secrets. Add two **Secret** values:
-   - `ADMIN_KEY`: a long random secret used only for imports.
+4. Open Worker > Settings > Variables and Secrets. Add this **Secret** value:
+   - `ADMIN_KEY`: a long random secret used for imports and key management.
 5. Do not paste the admin key into GitHub. Keep it in your password manager. Dataset API keys are generated automatically after import; save each key securely because it is shown only once.
 6. Test the Worker URL ending in `/health`. Expected response includes `"ok":true`.
 
