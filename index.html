@@ -7,9 +7,9 @@
 <script>
 const input=document.getElementById('file'),out=document.getElementById('result'),apiOut=document.getElementById('apiResult');
 document.getElementById('checkBackendBtn').addEventListener('click',async()=>{
- const status=document.getElementById('backendStatus'),base=document.getElementById('apiUrl').value.trim().replace(/\\/$/,'');
+ const status=document.getElementById('backendStatus'),base=document.getElementById('apiUrl').value.trim().replace(/\/$/,'');
  if(!base){status.textContent='BACKEND URL REQUIRED';apiOut.textContent='Enter your deployed Cloudflare Worker URL first.';return}
- if(!/^https:\\/\\//i.test(base)){status.textContent='HTTPS REQUIRED';apiOut.textContent='Use your HTTPS Cloudflare Worker URL.';return}
+ if(!/^https:\/\//i.test(base)){status.textContent='HTTPS REQUIRED';apiOut.textContent='Use your HTTPS Cloudflare Worker URL.';return}
  status.textContent='CHECKING BACKEND...';
  try{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
@@ -17,7 +17,7 @@ document.getElementById('checkBackendBtn').addEventListener('click',async()=>{
   clearTimeout(timer);const data=await res.json();
   if(!res.ok||data.ok!==true)throw new Error(data.error||'Health check failed');
   status.textContent='BACKEND ONLINE · '+(data.storage||'API READY');
-  apiOut.textContent='Backend connection successful.\\nService: '+(data.service||'FXRHAN OSINT API')+'\\nSupported formats: '+(data.supported||[]).join(', ');
+  apiOut.textContent='Backend connection successful.\nService: '+(data.service||'FXRHAN OSINT API')+'\\nSupported formats: '+(data.supported||[]).join(', ');
  }catch(e){status.textContent='BACKEND NOT REACHABLE';apiOut.textContent='Connection failed: '+(e.name==='AbortError'?'request timed out':e.message)+'\\nCheck Worker deployment, URL and CORS settings.'}
 });
 const show=(k,v)=>{const e=document.createElement('span');e.className='pill';e.textContent=k+': '+v;out.append(e)};
