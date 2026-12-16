@@ -1,0 +1,31 @@
+name: Worker validation
+
+on:
+  pull_request:
+    paths:
+      - "worker.js"
+      - ".github/workflows/worker-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - ".github/workflows/worker-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: node --input-type=module --check < worker.js
+      - name: Verify CRUD routes and security guards exist
+        run: |
+          grep -q 'POST","PATCH","DELETE' worker.js
+          grep -q 'validDatasetRead(req,env,ds)' worker.js
+          grep -q 'JSON body exceeds 64 KB' worker.js
