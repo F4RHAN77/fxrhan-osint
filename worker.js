@@ -44,7 +44,8 @@ const validDatasetRead = async (req,env,datasetId) => {
 const physicalName = (datasetId, logical) => "_fx_" + datasetId.replace(/-/g,"").slice(0,12) + "_" + logical.slice(0,40);
 async function ensure(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS _fx_datasets (id TEXT PRIMARY KEY,name TEXT,created_at TEXT,format TEXT,api_key_hash TEXT)").run();
-  try { await db.prepare("ALTER TABLE _fx_datasets ADD COLUMN api_key_hash TEXT").run(); } catch {}\n  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_tables (dataset_id TEXT,table_name TEXT,physical_name TEXT,row_count INTEGER,columns_json TEXT,PRIMARY KEY(dataset_id,table_name))").run();
+  try { await db.prepare("ALTER TABLE _fx_datasets ADD COLUMN api_key_hash TEXT").run(); } catch {}
+  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_tables (dataset_id TEXT,table_name TEXT,physical_name TEXT,row_count INTEGER,columns_json TEXT,PRIMARY KEY(dataset_id,table_name))").run();
   try { await db.prepare("ALTER TABLE _fx_tables ADD COLUMN physical_name TEXT").run(); } catch {}
   await db.prepare("CREATE TABLE IF NOT EXISTS _fx_limits (bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)").run();
 }
