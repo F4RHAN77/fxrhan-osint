@@ -4,7 +4,7 @@ const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:5500"
 ]);
 const headersFor = origin => ({
-  "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "null",
+  ...(ALLOWED_ORIGINS.has(origin) ? {"Access-Control-Allow-Origin": origin} : {}),
   "Vary": "Origin",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,X-Admin-Key,X-API-Key",
@@ -60,7 +60,7 @@ async function rateCheck(db, ip, kind, cap, windowSec) {
   await db.prepare("UPDATE _fx_limits SET hits=hits+1 WHERE bucket=?").bind(bucket).run();
   return true;
 }
-function csvParse(s) {
+export function csvParse(s) {
   const rows=[]; let row=[], value="", quoted=false;
   for(let i=0;i<s.length;i++){
     const c=s[i];
@@ -207,10 +207,27 @@ export default {
     const origin=req.headers.get("Origin")||"", cors=headersFor(origin);
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:cors});
     try {
+      const url=new URL(req.url), path=url.pathname;
+      if(path==="/health" && req.method==="GET") {
+        const status = {
+          ok: !!env.DB,
+          service: "FXRHAN OSINT API",
+          mode: "control-plane",
+          database: !!env.DB,
+          admin_key_set: !!env.ADMIN_KEY,
+          object_storage_configured: !!env.UPLOADS,
+          conversion_queue_configured: !!env.CONVERSION_QUEUE
+        };
+        return json(status, env.DB ? 200 : 503, origin);
+      }
+      if(path==="/" && req.method==="GET") return json({
+        service: "FXRHAN OSINT API",
+        mode: "control-plane",
+        dashboard: "https://f4rhan77.github.io/fxrhan-osint/",
+        health: "/health"
+      },200,origin);
       if(!env.DB) return json({error:"D1 binding DB is missing"},503,origin);
       await ensure(env.DB);
-      const url=new URL(req.url), path=url.pathname;
-      if(path==="/health" && req.method==="GET") return json({ok:true,service:"FXRHAN OSINT API",storage:"D1",supported:["CSV","JSON","limited SQL"]},200,origin);
       if(path==="/api/import" && req.method==="POST"){
         if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
         if(!await rateCheck(env.DB,req.headers.get("CF-Connecting-IP")||"unknown","import",5,3600)) return json({error:"Import rate limit reached. Try again later."},429,origin);
