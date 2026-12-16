@@ -29,7 +29,6 @@ The Worker creates its metadata tables automatically. It also attempts a safe me
 Open the GitHub Pages site and enter:
 - Backend URL: the Worker URL, for example `https://fxrhan-osint-api.<your-subdomain>.workers.dev`.
 - Admin key: the Worker secret `ADMIN_KEY`.
-- API key: the Worker secret `API_KEY`.
 
 The Worker CORS allowlist includes `https://f4rhan77.github.io`. If the Pages site is moved to another origin, update `ALLOWED_ORIGINS` in `worker.js` before using the browser frontend.
 
