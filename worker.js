@@ -283,3 +283,5 @@ export default {
     } catch(e) { return json({error:e?.message||"Request failed"},400,origin); }
   }
 };
+// Named exports keep the SQL parser independently testable in Node.js.
+export { splitSql, splitSqlList, sqlVal, parseValues, importSql };
