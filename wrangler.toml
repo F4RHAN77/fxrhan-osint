@@ -6,3 +6,7 @@ compatibility_date = "2026-12-16"
 binding = "DB"
 database_name = "fxrhan-osint-db"
 database_id = "cb8de609-4700-4687-9787-301367809e2f"
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
