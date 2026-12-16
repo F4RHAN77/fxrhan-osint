@@ -31,7 +31,7 @@ const sha256Hex = async value => {
 };
 const makeApiKey = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return "fx_" + btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  return "fx_" + btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 };
 const validDatasetRead = async (req,env,datasetId) => {
   if (validAdmin(req,env)) return true;
@@ -213,7 +213,7 @@ export default {
           return json({ok:true,dataset_id:ds,file:name,format:ext,tables,api_base:"/api/data/"+ds,api_key:datasetApiKey,auth:"Save this dataset-specific key now; it is shown only once. Send it in X-API-Key."},201,origin);
         } catch(e) { await cleanup(env.DB,ds,created); throw e; }
       }
-      const rotateMatch = path.match(/^\\/api\\/keys\\/rotate\\/([a-f0-9-]{36})$/);
+      const rotateMatch = path.match(/^\/api\/keys\/rotate\/([a-f0-9-]{36})$/);
       if(rotateMatch && req.method==="POST"){
         if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
         const exists = await env.DB.prepare("SELECT id FROM _fx_datasets WHERE id=?").bind(rotateMatch[1]).first();
@@ -222,7 +222,7 @@ export default {
         await env.DB.prepare("UPDATE _fx_datasets SET api_key_hash=? WHERE id=?").bind(nextHash,rotateMatch[1]).run();
         return json({ok:true,dataset_id:rotateMatch[1],api_key:nextKey,message:"Previous key revoked. Save this new key; it is shown only once."},200,origin);
       }
-      const revokeMatch = path.match(/^\\/api\\/keys\\/revoke\\/([a-f0-9-]{36})$/);
+      const revokeMatch = path.match(/^\/api\/keys\/revoke\/([a-f0-9-]{36})$/);
       if(revokeMatch && req.method==="POST"){
         if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
         const result = await env.DB.prepare("UPDATE _fx_datasets SET api_key_hash=NULL WHERE id=?").bind(revokeMatch[1]).run();
