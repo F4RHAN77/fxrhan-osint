@@ -24,7 +24,8 @@ const physicalName = (datasetId, logical) => "_fx_" + datasetId.replace(/-/g,"")
 async function ensure(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS _fx_datasets (id TEXT PRIMARY KEY,name TEXT,created_at TEXT,format TEXT)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS _fx_tables (dataset_id TEXT,table_name TEXT,physical_name TEXT,row_count INTEGER,columns_json TEXT,PRIMARY KEY(dataset_id,table_name))").run();
-  try { await db.prepare("ALTER TABLE _fx_tables ADD COLUMN physical_name TEXT").run(); } catch {}\n  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_limits (bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)").run();
+  try { await db.prepare("ALTER TABLE _fx_tables ADD COLUMN physical_name TEXT").run(); } catch {}
+  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_limits (bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)").run();
 }
 async function rateCheck(db, ip, kind, cap, windowSec) {
   const now = Math.floor(Date.now()/1000), bucket = kind + ":" + ip;
