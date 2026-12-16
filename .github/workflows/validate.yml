@@ -22,3 +22,5 @@ jobs:
           node-version: 22
       - name: Validate Worker and frontend JavaScript
         run: node scripts/validate.mjs
+      - name: Run SQL importer regression tests
+        run: node --test scripts/test-sql.mjs
