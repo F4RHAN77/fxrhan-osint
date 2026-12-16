@@ -18,7 +18,7 @@ const ident = s => {
   return '"' + s + '"';
 };
 const getKey = req => req.headers.get("X-Admin-Key") || req.headers.get("X-API-Key") || "";
-const validAdmin = (req,env) => !!env.ADMIN_KEY && req.headers.get("X-Admin-Key") === env.ADMIN_KEY;
+const validAdmin = (req,env) => !!env.ADMIN_KEY && constantTimeEqual(req.headers.get("X-Admin-Key") || "", env.ADMIN_KEY);
 const constantTimeEqual = (a,b) => {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let diff = 0;
@@ -274,8 +274,9 @@ export default {
         }
         const meta=await env.DB.prepare("SELECT physical_name,columns_json FROM _fx_tables WHERE dataset_id=? AND table_name=?").bind(ds,table).first();
         if(!meta) return json({error:"Table not found"},404,origin);
-        const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)||50));
-        const offset=Math.max(0,Number(url.searchParams.get("offset")||0)||0);
+        const rawLimit=Number(url.searchParams.get("limit")||50), rawOffset=Number(url.searchParams.get("offset")||0);
+        const limit=Number.isFinite(rawLimit)?Math.min(100,Math.max(1,Math.trunc(rawLimit))):50;
+        const offset=Number.isFinite(rawOffset)?Math.min(10000000,Math.max(0,Math.trunc(rawOffset))):0;
         const rows=await env.DB.prepare("SELECT * FROM "+ident(meta.physical_name)+" LIMIT ? OFFSET ?").bind(limit,offset).all();
         return json({dataset_id:ds,table,columns:JSON.parse(meta.columns_json),limit,offset,rows:rows.results},200,origin);
       }
