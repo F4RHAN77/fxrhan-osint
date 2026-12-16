@@ -22,12 +22,12 @@ test("sqlVal handles numbers, NULL, doubled quotes and MySQL escapes", () => {
   assert.equal(sqlVal("42"), 42);
   assert.equal(sqlVal("NULL"), null);
   assert.equal(sqlVal("'it''s fine'"), "it's fine");
-  assert.equal(sqlVal(String.raw`'line\\nfeed'`), "line\nfeed");
+  assert.equal(sqlVal(String.raw`'line\nfeed'`), "line\nfeed");
 });
 
 test("parseValues handles multiple rows, commas and escaped quotes", () => {
   assert.deepEqual(
-    parseValues(String.raw`(1,'Alice, A','it''s ok',NULL),(2,'line\\nfeed','plain',3.5)`),
+    parseValues(String.raw`(1,'Alice, A','it''s ok',NULL),(2,'line\nfeed','plain',3.5)`),
     [[1, "Alice, A", "it's ok", null], [2, "line\nfeed", "plain", 3.5]]
   );
 });
