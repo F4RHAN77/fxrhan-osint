@@ -151,37 +151,6 @@ function parseValues(s) {
     vals.push(sqlVal(v.trim()));return vals;
   });
 }
-async function importSql(db,ds,source,created) {
-  const defs=new Map(),inserts=[];
-  for(const st of splitSql(source)){
-    let m=st.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*\(([\s\S]*)\)\s*(?:ENGINE\s*=\s*\w+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*\w+)?(?:\s+COLLATE\s*=\s*\w+)?\s*$/i);
-    if(m){
-      const cols=[];
-      for(const part of splitSqlList(m[2])){
-        const c=part.trim().match(/^(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s+(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR|CHAR|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL|DATE|DATETIME|TIMESTAMP|BLOB|BOOLEAN|ENUM|JSON)\b/i);
-        if(c)cols.push(c[1]);
-      }
-      if(!cols.length)throw new Error("Could not read columns for SQL table "+m[1]);
-      defs.set(m[1],cols);continue;
-    }
-    m=st.match(/^INSERT\s+(?:IGNORE\s+)?INTO\s+(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*(?:\(([^)]*)\))?\s+VALUES\s+([\s\S]+)$/i);
-    if(m)inserts.push({table:m[1],cols:m[2]?splitSqlList(m[2]).map(x=>x.trim().replace(/^[\x60"']|[\x60"']$/g,"")):null,groups:parseValues(m[3])});
-    else if(/^(?:SET\s+|LOCK\s+TABLES\b|UNLOCK\s+TABLES\b|ALTER\s+TABLE\b[\s\S]*\b(?:DISABLE|ENABLE)\s+KEYS\b|DROP\s+TABLE\b|PRAGMA\s+)/i.test(st))continue;
-    else throw new Error("Unsupported SQL statement. Supported: CREATE TABLE and INSERT INTO ... VALUES, plus common MySQL dump setup/lock statements. Other DDL or data statements are not executed.");
-  }
-  if(!inserts.length)throw new Error("No supported INSERT statements found in SQL file");
-  const grouped=new Map();
-  for(const item of inserts){
-    const cols=item.cols||defs.get(item.table);
-    if(!cols||!cols.length)throw new Error("Missing CREATE TABLE column definition for "+item.table);
-    if(item.groups.some(r=>r.length!==cols.length))throw new Error("Column/value count mismatch in "+item.table);
-    if(!grouped.has(item.table))grouped.set(item.table,[]);
-    for(const values of item.groups)grouped.get(item.table).push(Object.fromEntries(cols.map((c,i)=>[c,values[i]])));
-  }
-  const counts={};
-  for(const [table,rows] of grouped)counts[table]=await createAndInsert(db,ds,table,rows,created);
-  return counts;
-}
 async function createAndInsert(db, ds, logical, rows, created) {
   if(!rows.length) throw new Error("No records found in "+logical);
   if(!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(logical)) throw new Error("Unsupported table name: "+logical);
@@ -198,21 +167,21 @@ async function createAndInsert(db, ds, logical, rows, created) {
   return rows.length;
 }
 async function importSql(db,ds,source,created) {
-  const defs=new Map(), inserts=[];
+  const defs=new Map(),inserts=[];
   for(const st of splitSql(source)){
-    let m=st.match(/^CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:[`"' ])?([A-Za-z_][\\w]*)(?:[`"' ])?\\s*\\(([\\s\\S]*)\\)\\s*(?:ENGINE\\s*=\\s*\\w+)?(?:\\s+DEFAULT\\s+CHARSET\\s*=\\w+)?(?:\\s+COLLATE\\s*=\\w+)?\\s*$/i);
+    let m=st.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*\(([\s\S]*)\)\s*(?:ENGINE\s*=\s*\w+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*\w+)?(?:\s+COLLATE\s*=\s*\w+)?\s*$/i);
     if(m){
       const cols=[];
       for(const part of splitSqlList(m[2])){
-        const c=part.trim().match(/^(?:[`"' ])?([A-Za-z_][\\w]*)(?:[`"' ])?\\s+(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR|CHAR|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL|DATE|DATETIME|TIMESTAMP|BLOB|BOOLEAN|ENUM|JSON)\\b/i);
+        const c=part.trim().match(/^(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s+(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR|CHAR|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL|DATE|DATETIME|TIMESTAMP|BLOB|BOOLEAN|ENUM|JSON)\b/i);
         if(c)cols.push(c[1]);
       }
       if(!cols.length)throw new Error("Could not read columns for SQL table "+m[1]);
       defs.set(m[1],cols);continue;
     }
-    m=st.match(/^INSERT\\s+(?:IGNORE\\s+)?INTO\\s+(?:[`"' ])?([A-Za-z_][\\w]*)(?:[`"' ])?\\s*(?:\\(([^)]*)\\))?\\s+VALUES\\s+([\\s\\S]+)$/i);
-    if(m)inserts.push({table:m[1],cols:m[2]?splitSqlList(m[2]).map(x=>x.trim().replace(/^[`"']|[`"']$/g,"")):null,groups:parseValues(m[3])});
-    else if(/^(?:SET\\s+|LOCK\\s+TABLES\\b|UNLOCK\\s+TABLES\\b|ALTER\\s+TABLE\\b[\\s\\S]*\\b(?:DISABLE|ENABLE)\\s+KEYS\\b|DROP\\s+TABLE\\b|PRAGMA\\s+)/i.test(st))continue;
+    m=st.match(/^INSERT\s+(?:IGNORE\s+)?INTO\s+(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*(?:\(([^)]*)\))?\s+VALUES\s+([\s\S]+)$/i);
+    if(m)inserts.push({table:m[1],cols:m[2]?splitSqlList(m[2]).map(x=>x.trim().replace(/^[\x60"']|[\x60"']$/g,"")):null,groups:parseValues(m[3])});
+    else if(/^(?:SET\s+|LOCK\s+TABLES\b|UNLOCK\s+TABLES\b|ALTER\s+TABLE\b[\s\S]*\b(?:DISABLE|ENABLE)\s+KEYS\b|DROP\s+TABLE\b|PRAGMA\s+)/i.test(st))continue;
     else throw new Error("Unsupported SQL statement. Supported: CREATE TABLE and INSERT INTO ... VALUES, plus common MySQL dump setup/lock statements. Other DDL or data statements are not executed.");
   }
   if(!inserts.length)throw new Error("No supported INSERT statements found in SQL file");
