@@ -124,26 +124,28 @@ function splitSqlList(s) {
 function sqlVal(v) {
   if(/^NULL$/i.test(v)) return null;
   if(/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v)) return Number(v);
-  if(/^'.*'$/.test(v)) return v.slice(1,-1).replace(/''/g,"'");
-  throw new Error("Unsupported SQL value: only strings, numbers and NULL are accepted");
+  if(/^'.*'$/.test(v)) return v.slice(1,-1).replace(/''/g,"'").replace(/\\([0nrtZ'"\\])/g,(_,c)=>({"0":"\0","n":"\n","r":"\r","t":"\t","Z":"\x1a","'":"'","\"":"\"","\\":"\\"}[c]));
+  throw new Error("Unsupported SQL value: only quoted strings, numbers and NULL are accepted");
 }
 function parseValues(s) {
-  const groups=[]; let depth=0, quote=false, start=-1;
+  const groups=[];let depth=0,quote=false,start=-1;
   for(let i=0;i<s.length;i++){
     const c=s[i];
-    if(quote && c==="'" && s[i+1]==="'"){i++;continue;}
-    if(c==="'") quote=!quote;
-    else if(!quote && c==="("){if(depth++===0) start=i+1;}
-    else if(!quote && c===")"){if(--depth<0) throw new Error("Invalid SQL VALUES syntax");if(depth===0) groups.push(s.slice(start,i));}
+    if(quote&&c==="\\"){i++;continue;}
+    if(quote&&c==="'"&&s[i+1]==="'"){i++;continue;}
+    if(c==="'")quote=!quote;
+    else if(!quote&&c==="("){if(depth++===0)start=i+1;}
+    else if(!quote&&c===")"){if(--depth<0)throw new Error("Invalid SQL VALUES syntax");if(depth===0)groups.push(s.slice(start,i));}
   }
-  if(quote || depth!==0 || !groups.length) throw new Error("Invalid SQL VALUES syntax");
+  if(quote||depth!==0||!groups.length)throw new Error("Invalid SQL VALUES syntax");
   return groups.map(g=>{
     const vals=[];let v="",q=false;
     for(let i=0;i<g.length;i++){
       const c=g[i];
-      if(q && c==="'" && g[i+1]==="'"){v+="''";i++;}
+      if(q&&c==="\\"){v+=c;if(i+1<g.length)v+=g[++i];}
+      else if(q&&c==="'"&&g[i+1]==="'"){v+="''";i++;}
       else if(c==="'"){q=!q;v+=c;}
-      else if(!q && c===","){vals.push(sqlVal(v.trim()));v="";}
+      else if(!q&&c===","){vals.push(sqlVal(v.trim()));v="";}
       else v+=c;
     }
     vals.push(sqlVal(v.trim()));return vals;
