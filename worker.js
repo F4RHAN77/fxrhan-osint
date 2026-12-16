@@ -6,7 +6,7 @@ const ALLOWED_ORIGINS = new Set([
 const headersFor = origin => ({
   "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "null",
   "Vary": "Origin",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,X-Admin-Key,X-API-Key",
   "Access-Control-Max-Age": "86400"
 });
@@ -235,6 +235,45 @@ export default {
         if(!await rateCheck(env.DB,req.headers.get("CF-Connecting-IP")||"unknown","read",100,60)) return json({error:"Rate limit reached. Try again in one minute."},429,origin);
         const r=await env.DB.prepare("SELECT id,name,created_at,format FROM _fx_datasets ORDER BY created_at DESC LIMIT 100").all();
         return json(r.results,200,origin);
+      }
+      const writeMatch=path.match(/^\/api\/data\/([a-f0-9-]{36})\/([A-Za-z_][\w]*)(?:\/(\d+))?$/);
+      if(writeMatch && ["POST","PATCH","DELETE"].includes(req.method)){
+        const ds=writeMatch[1], table=writeMatch[2], rowId=writeMatch[3];
+        if(!await validDatasetRead(req,env,ds)) return json({error:"Valid dataset API key or admin key required"},401,origin);
+        if(!await rateCheck(env.DB,req.headers.get("CF-Connecting-IP")||"unknown","write",60,60)) return json({error:"Write rate limit reached. Try again in one minute."},429,origin);
+        const meta=await env.DB.prepare("SELECT physical_name,columns_json,row_count FROM _fx_tables WHERE dataset_id=? AND table_name=?").bind(ds,table).first();
+        if(!meta) return json({error:"Table not found"},404,origin);
+        const physical=ident(meta.physical_name), columns=JSON.parse(meta.columns_json);
+        if(req.method==="POST"){
+          if(rowId) return json({error:"POST uses the table URL without a row ID"},400,origin);
+          const raw=await req.text();
+          if(raw.length>65536) return json({error:"JSON body exceeds 64 KB"},413,origin);
+          const item=JSON.parse(raw);
+          if(!item || typeof item!=="object" || Array.isArray(item)) return json({error:"Send one JSON object"},400,origin);
+          const keys=Object.keys(item);
+          if(!keys.length || keys.some(k=>!columns.includes(k))) return json({error:"Provide at least one known column; unknown columns are rejected"},400,origin);
+          if(keys.some(k=>item[k]!==null && !["string","number","boolean"].includes(typeof item[k]))) return json({error:"Column values must be strings, numbers, booleans or null"},400,origin);
+          const result=await env.DB.prepare("INSERT INTO "+physical+" ("+keys.map(ident).join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...keys.map(k=>item[k]===null?null:String(item[k]))).run();
+          await env.DB.prepare("UPDATE _fx_tables SET row_count=row_count+1 WHERE dataset_id=? AND table_name=?").bind(ds,table).run();
+          return json({ok:true,dataset_id:ds,table,rowid:result.meta?.last_row_id??null},201,origin);
+        }
+        if(!rowId || !/^[1-9]\d*$/.test(rowId)) return json({error:"PATCH and DELETE require a positive numeric row ID"},400,origin);
+        if(req.method==="DELETE"){
+          const result=await env.DB.prepare("DELETE FROM "+physical+" WHERE rowid=?").bind(Number(rowId)).run();
+          if(!result.meta?.changes) return json({error:"Row not found"},404,origin);
+          await env.DB.prepare("UPDATE _fx_tables SET row_count=MAX(0,row_count-1) WHERE dataset_id=? AND table_name=?").bind(ds,table).run();
+          return json({ok:true,dataset_id:ds,table,rowid:Number(rowId),deleted:true},200,origin);
+        }
+        const raw=await req.text();
+        if(raw.length>65536) return json({error:"JSON body exceeds 64 KB"},413,origin);
+        const item=JSON.parse(raw);
+        if(!item || typeof item!=="object" || Array.isArray(item)) return json({error:"Send a JSON object"},400,origin);
+        const keys=Object.keys(item);
+        if(!keys.length || keys.some(k=>!columns.includes(k))) return json({error:"Provide at least one known column; unknown columns are rejected"},400,origin);
+        if(keys.some(k=>item[k]!==null && !["string","number","boolean"].includes(typeof item[k]))) return json({error:"Column values must be strings, numbers, booleans or null"},400,origin);
+        const result=await env.DB.prepare("UPDATE "+physical+" SET "+keys.map(k=>ident(k)+"=?").join(",")+" WHERE rowid=?").bind(...keys.map(k=>item[k]===null?null:String(item[k])),Number(rowId)).run();
+        if(!result.meta?.changes) return json({error:"Row not found or values unchanged"},404,origin);
+        return json({ok:true,dataset_id:ds,table,rowid:Number(rowId),updated:true},200,origin);
       }
       const match=path.match(/^\/api\/data\/([a-f0-9-]{36})(?:\/([A-Za-z_][\w]*))?$/);
       if(match && req.method==="GET"){
