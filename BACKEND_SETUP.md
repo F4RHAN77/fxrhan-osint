@@ -1,29 +1,45 @@
 # FXRHAN OSINT backend
 
-This is the real server-side import/API service. GitHub Pages only hosts the frontend; this Worker runs the backend and stores imported rows in Cloudflare D1.
+The frontend is hosted on GitHub Pages. The backend runs as a Cloudflare Worker and stores imported records in Cloudflare D1.
 
-## Current support
-- CSV: header-based import.
-- JSON: array of objects, or an object containing a `data` array.
-- SQL: common `CREATE TABLE` + `INSERT INTO ... VALUES (...)` dumps. Vendor-specific procedures, triggers, foreign keys, indexes, complex expressions and multi-dialect features are not migrated.
-- SQLite binary, XML and ZIP: not yet supported by this importer.
+## Current import support
 
-Uploads are limited to 5 MB. Data stays in the private D1 database. API reads require the API key. Imports require the admin key. Never put either key in frontend JavaScript or commit secrets.
+- CSV: header-based records.
+- JSON: an array of objects, or an object containing a `data` array.
+- SQL: a deliberately limited subset of `CREATE TABLE` and `INSERT INTO ... VALUES` using simple string, numeric and NULL values.
 
-## Cloudflare setup
-1. Create a Cloudflare D1 database named `fxrhan-osint-db`.
-2. In Workers & Pages, create a Worker named `fxrhan-osint-api` and deploy `worker.js`.
-3. Add a D1 binding named `DB` pointing to `fxrhan-osint-db`.
-4. Add Worker secrets `ADMIN_KEY` and `API_KEY` (use two different long random values).
-5. Set the Worker route/domain and test `/health`.
+Not enabled yet: SQLite binary files, MySQL/PostgreSQL native connections, XML, ZIP extraction, encrypted database/archive decryption, stored procedures, triggers, indexes, foreign keys, vendor-specific SQL features and complex SQL expressions. The password field is intentionally not sent or accepted until a real format-specific decryption adapter exists.
 
-The Worker creates its metadata and rate-limit tables automatically on first request. Built-in D1 rate limits are 100 read requests/minute per IP and 5 imports/hour per IP. Add Cloudflare Access or authenticated admin login before sharing admin access. For deployment, set the D1 database ID in wrangler.toml, then run `npx wrangler deploy` from the repository folder after authenticating Wrangler with your Cloudflare account. Set secrets with `npx wrangler secret put ADMIN_KEY` and `npx wrangler secret put API_KEY` (use different long random values).
+Uploads are limited to 5 MB. Each imported dataset receives its own internal physical table names to prevent table-name collisions between uploads. API reads require an API key; imports require an admin key. Import errors trigger cleanup of tables created by that upload, although this first milestone is not a substitute for tested backups and production database migrations.
+
+## Cloudflare dashboard setup
+
+1. Worker name: `fxrhan-osint-api`.
+2. Open Worker > Settings > Bindings. Add a D1 database binding named exactly `DB` and select `fxrhan-osint-db`.
+3. Open Worker > Edit Code. Replace the Hello World code with the complete contents of `worker.js` from this repository, then Deploy.
+4. Open Worker > Settings > Variables and Secrets. Add two **Secret** values:
+   - `ADMIN_KEY`: a long random secret used only for imports.
+   - `API_KEY`: a different long random secret used for API reads.
+5. Do not share either key or paste them into GitHub. Keep them in your password manager.
+6. Test the Worker URL ending in `/health`. Expected response includes `"ok":true`.
+
+The Worker creates its metadata tables automatically. It also attempts a safe metadata-column migration for an earlier version of this project.
+
+## Frontend connection
+
+Open the GitHub Pages site and enter:
+- Backend URL: the Worker URL, for example `https://fxrhan-osint-api.<your-subdomain>.workers.dev`.
+- Admin key: the Worker secret `ADMIN_KEY`.
+- API key: the Worker secret `API_KEY`.
+
+The Worker CORS allowlist includes `https://f4rhan77.github.io`. If the Pages site is moved to another origin, update `ALLOWED_ORIGINS` in `worker.js` before using the browser frontend.
 
 ## Endpoints
-- `GET /health` — service status.
-- `POST /api/import` — multipart form field `file`, header `X-Admin-Key`.
-- `GET /api/datasets` — requires `X-API-Key` or admin key.
-- `GET /api/data/{dataset_id}` — list imported tables and columns.
-- `GET /api/data/{dataset_id}/{table}` — read rows; supports `limit` (max 100) and `offset`.
 
-All API endpoints except health require keys. This is a first backend milestone, not a claim of universal SQL compatibility.
+- `GET /health` — health check; does not require secrets.
+- `POST /api/import` — multipart field `file`, header `X-Admin-Key`.
+- `GET /api/datasets` — header `X-API-Key` or admin key.
+- `GET /api/data/{dataset_id}` — list tables and columns.
+- `GET /api/data/{dataset_id}/{table}` — read rows; `limit` max 100 and `offset` supported.
+
+Rate limits are 5 imports/hour/IP and 100 reads/minute/IP, applied after authentication. This is an initial backend milestone, not universal SQL compatibility. Test with non-sensitive sample files before importing important data.
