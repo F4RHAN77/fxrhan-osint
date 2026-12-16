@@ -1,0 +1,13 @@
+{
+  "name": "fxrhan-osint",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Database-to-self-hostable-API package generator",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
