@@ -42,4 +42,8 @@ A modular reader/converter/API generator. "Universal" means a growing adapter sy
 - Preserve source values and record source types in the import report.
 - Map types conservatively; do not silently discard unsupported constraints, indexes, triggers, stored procedures, views, or vendor-specific features.
 - Return a conversion report with converted, skipped, and failed objects.
-- Reject ambiguous or unsafe SQL­«az»ajw±yË­Šx­¸­­ªòvé©²Ö­zg§¶Å,z–«jg­z¸³yÚ®z¸±©İ²ÚârØz{b~'«½©bu«b¢p®®·§¶ËZ¶ëyà@¡!Pù~Šğ…«b²)©•é×N«zËh~Øb±ø¥z+-…êèiÙš
+- Reject ambiguous or unsafe SQL rather than executing arbitrary dump statements.
+- Use parameterized queries and strict identifier validation.
+
+## Current status
+See BACKEND_SETUP.md for what is implemented. The rest of this file is the roadmap.
