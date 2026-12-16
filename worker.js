@@ -19,11 +19,32 @@ const ident = s => {
 };
 const getKey = req => req.headers.get("X-Admin-Key") || req.headers.get("X-API-Key") || "";
 const validAdmin = (req,env) => !!env.ADMIN_KEY && req.headers.get("X-Admin-Key") === env.ADMIN_KEY;
-const validRead = (req,env) => !!env.API_KEY && req.headers.get("X-API-Key") === env.API_KEY || validAdmin(req,env);
+const constantTimeEqual = (a,b) => {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i=0;i<a.length;i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+};
+const sha256Hex = async value => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+};
+const makeApiKey = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return "fx_" + btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+};
+const validDatasetRead = async (req,env,datasetId) => {
+  if (validAdmin(req,env)) return true;
+  const supplied = req.headers.get("X-API-Key") || "";
+  if (!supplied) return false;
+  const row = await env.DB.prepare("SELECT api_key_hash FROM _fx_datasets WHERE id=?").bind(datasetId).first();
+  if (!row?.api_key_hash) return false;
+  return constantTimeEqual(await sha256Hex(supplied), row.api_key_hash);
+};
 const physicalName = (datasetId, logical) => "_fx_" + datasetId.replace(/-/g,"").slice(0,12) + "_" + logical.slice(0,40);
 async function ensure(db) {
-  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_datasets (id TEXT PRIMARY KEY,name TEXT,created_at TEXT,format TEXT)").run();
-  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_tables (dataset_id TEXT,table_name TEXT,physical_name TEXT,row_count INTEGER,columns_json TEXT,PRIMARY KEY(dataset_id,table_name))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_datasets (id TEXT PRIMARY KEY,name TEXT,created_at TEXT,format TEXT,api_key_hash TEXT)").run();
+  try { await db.prepare("ALTER TABLE _fx_datasets ADD COLUMN api_key_hash TEXT").run(); } catch {}\n  await db.prepare("CREATE TABLE IF NOT EXISTS _fx_tables (dataset_id TEXT,table_name TEXT,physical_name TEXT,row_count INTEGER,columns_json TEXT,PRIMARY KEY(dataset_id,table_name))").run();
   try { await db.prepare("ALTER TABLE _fx_tables ADD COLUMN physical_name TEXT").run(); } catch {}
   await db.prepare("CREATE TABLE IF NOT EXISTS _fx_limits (bucket TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)").run();
 }
@@ -186,19 +207,37 @@ export default {
           } else {
             return json({error:"Format not enabled yet. Current importer supports CSV, JSON and a limited CREATE TABLE + INSERT SQL subset. SQLite, XML, ZIP and encrypted formats need dedicated adapters."},415,origin);
           }
-          await env.DB.prepare("INSERT INTO _fx_datasets(id,name,created_at,format) VALUES(?,?,?,?)").bind(ds,name,new Date().toISOString(),ext).run();
-          return json({ok:true,dataset_id:ds,file:name,format:ext,tables,api_base:"/api/data/"+ds,auth:"Send X-API-Key header"},201,origin);
+          const datasetApiKey = makeApiKey();
+          const apiKeyHash = await sha256Hex(datasetApiKey);
+          await env.DB.prepare("INSERT INTO _fx_datasets(id,name,created_at,format,api_key_hash) VALUES(?,?,?,?,?)").bind(ds,name,new Date().toISOString(),ext,apiKeyHash).run();
+          return json({ok:true,dataset_id:ds,file:name,format:ext,tables,api_base:"/api/data/"+ds,api_key:datasetApiKey,auth:"Save this dataset-specific key now; it is shown only once. Send it in X-API-Key."},201,origin);
         } catch(e) { await cleanup(env.DB,ds,created); throw e; }
       }
+      const rotateMatch = path.match(/^\\/api\\/keys\\/rotate\\/([a-f0-9-]{36})$/);
+      if(rotateMatch && req.method==="POST"){
+        if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
+        const exists = await env.DB.prepare("SELECT id FROM _fx_datasets WHERE id=?").bind(rotateMatch[1]).first();
+        if(!exists) return json({error:"Dataset not found"},404,origin);
+        const nextKey = makeApiKey(), nextHash = await sha256Hex(nextKey);
+        await env.DB.prepare("UPDATE _fx_datasets SET api_key_hash=? WHERE id=?").bind(nextHash,rotateMatch[1]).run();
+        return json({ok:true,dataset_id:rotateMatch[1],api_key:nextKey,message:"Previous key revoked. Save this new key; it is shown only once."},200,origin);
+      }
+      const revokeMatch = path.match(/^\\/api\\/keys\\/revoke\\/([a-f0-9-]{36})$/);
+      if(revokeMatch && req.method==="POST"){
+        if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
+        const result = await env.DB.prepare("UPDATE _fx_datasets SET api_key_hash=NULL WHERE id=?").bind(revokeMatch[1]).run();
+        if(!result.meta?.changes) return json({error:"Dataset not found"},404,origin);
+        return json({ok:true,dataset_id:revokeMatch[1],message:"Dataset API key revoked. All API-key access is now blocked; admin access remains."},200,origin);
+      }
       if(path==="/api/datasets" && req.method==="GET"){
-        if(!validRead(req,env)) return json({error:"API key required"},401,origin);
+        if(!validAdmin(req,env)) return json({error:"Admin key required"},401,origin);
         if(!await rateCheck(env.DB,req.headers.get("CF-Connecting-IP")||"unknown","read",100,60)) return json({error:"Rate limit reached. Try again in one minute."},429,origin);
         const r=await env.DB.prepare("SELECT id,name,created_at,format FROM _fx_datasets ORDER BY created_at DESC LIMIT 100").all();
         return json(r.results,200,origin);
       }
       const match=path.match(/^\/api\/data\/([a-f0-9-]{36})(?:\/([A-Za-z_][\w]*))?$/);
       if(match && req.method==="GET"){
-        if(!validRead(req,env)) return json({error:"API key required"},401,origin);
+        if(!await validDatasetRead(req,env,match[1])) return json({error:"Valid dataset API key or admin key required"},401,origin);
         if(!await rateCheck(env.DB,req.headers.get("CF-Connecting-IP")||"unknown","read",100,60)) return json({error:"Rate limit reached. Try again in one minute."},429,origin);
         const ds=match[1], table=match[2];
         if(!table){
