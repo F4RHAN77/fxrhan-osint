@@ -217,7 +217,7 @@ export default {
         const form=await req.formData(), file=form.get("file");
         if(!(file instanceof File)) return json({error:"Upload a file using the file field"},400,origin);
         if(file.size===0) return json({error:"The selected file is empty"},400,origin);
-        if(file.size>5*1024*1024) return json({error:"Maximum upload size is 5 MB"},413,origin);
+        if(file.size>20*1024*1024) return json({error:"Maximum upload size is 20 MB"},413,origin);
         const name=file.name||"dataset", ext=name.split(".").pop().toLowerCase(), ds=crypto.randomUUID(), created=[];
         try {
           let tables={};
