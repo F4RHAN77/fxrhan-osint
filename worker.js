@@ -89,22 +89,22 @@ function splitSql(s) {
   const out=[]; let value="", quote=null, lineComment=false, blockComment=false;
   for(let i=0;i<s.length;i++){
     const c=s[i], n=s[i+1];
-    if(lineComment){if(c==="\\n"||c==="\\r"){lineComment=false;value+=" ";}continue;}
+    if(lineComment){if(c==="\n"||c==="\r"){lineComment=false;value+=" ";}continue;}
     if(blockComment){if(c==="*"&&n==="/"){blockComment=false;i++;value+=" ";}continue;}
     if(quote){
       value+=c;
-      if(c==="\\\\"){if(i+1<s.length)value+=s[++i];continue;}
+      if(c==="\\"){if(i+1<s.length)value+=s[++i];continue;}
       if(c===quote){if(n===quote){value+=s[++i];}else quote=null;}
       continue;
     }
-    if(c==="'"||c===String.fromCharCode(34)||c==="\x60"){quote=c;value+=c;continue;}
+    if(c==="'"||c===String.fromCharCode(34)||c===String.fromCharCode(96)){quote=c;value+=c;continue;}
     if(c==="/"&&n==="*"){blockComment=true;i++;continue;}
-    if(c==="#"||(c==="-"&&n==="-"&&(i+2>=s.length||/\\s/.test(s[i+2])))){lineComment=true;if(c==="-" )i++;continue;}
+    if(c==="#"||(c==="-"&&n==="-"&&(i+2>=s.length||/\s/.test(s[i+2])))){lineComment=true;if(c==="-")i++;continue;}
     if(c===";"){if(value.trim())out.push(value.trim());value="";continue;}
     value+=c;
   }
-  if(quote) throw new Error("SQL contains an unclosed quoted value or identifier");
-  if(blockComment) throw new Error("SQL contains an unclosed block comment");
+  if(quote)throw new Error("SQL contains an unclosed quoted value or identifier");
+  if(blockComment)throw new Error("SQL contains an unclosed block comment");
   if(value.trim())out.push(value.trim());
   return out;
 }
@@ -112,8 +112,8 @@ function splitSqlList(s) {
   const out=[];let value="",quote=null,depth=0;
   for(let i=0;i<s.length;i++){
     const c=s[i],n=s[i+1];
-    if(quote){value+=c;if(c==="\\\\"){if(i+1<s.length)value+=s[++i];continue;}if(c===quote){if(n===quote)value+=s[++i];else quote=null;}continue;}
-    if(c==="'"||c===String.fromCharCode(34)||c==="\x60"){quote=c;value+=c;continue;}
+    if(quote){value+=c;if(c==="\\"){if(i+1<s.length)value+=s[++i];continue;}if(c===quote){if(n===quote)value+=s[++i];else quote=null;}continue;}
+    if(c==="'"||c===String.fromCharCode(34)||c===String.fromCharCode(96)){quote=c;value+=c;continue;}
     if(c==="(")depth++;else if(c===")")depth--;
     if(c===","&&depth===0){out.push(value.trim());value="";}else value+=c;
   }
@@ -122,9 +122,9 @@ function splitSqlList(s) {
   return out;
 }
 function sqlVal(v) {
-  if(/^NULL$/i.test(v)) return null;
-  if(/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v)) return Number(v);
-  if(/^'.*'$/.test(v)) return v.slice(1,-1).replace(/''/g,"'").replace(/\\([0nrtZ'"\\])/g,(_,c)=>({"0":"\0","n":"\n","r":"\r","t":"\t","Z":"\x1a","'":"'","\"":"\"","\\":"\\"}[c]));
+  if(/^NULL$/i.test(v))return null;
+  if(/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v))return Number(v);
+  if(/^'.*'$/.test(v))return v.slice(1,-1).replace(/''/g,"'").replace(/\\([0nrtZ'"\\])/g,(_,c)=>({"0":"\0","n":"\n","r":"\r","t":"\t","Z":"\x1a","'":"'","\"":"\"","\\":"\\"}[c]));
   throw new Error("Unsupported SQL value: only quoted strings, numbers and NULL are accepted");
 }
 function parseValues(s) {
@@ -150,6 +150,37 @@ function parseValues(s) {
     }
     vals.push(sqlVal(v.trim()));return vals;
   });
+}
+async function importSql(db,ds,source,created) {
+  const defs=new Map(),inserts=[];
+  for(const st of splitSql(source)){
+    let m=st.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*\(([\s\S]*)\)\s*(?:ENGINE\s*=\s*\w+)?(?:\s+DEFAULT\s+CHARSET\s*=\s*\w+)?(?:\s+COLLATE\s*=\s*\w+)?\s*$/i);
+    if(m){
+      const cols=[];
+      for(const part of splitSqlList(m[2])){
+        const c=part.trim().match(/^(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s+(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR|CHAR|REAL|FLOAT|DOUBLE|NUMERIC|DECIMAL|DATE|DATETIME|TIMESTAMP|BLOB|BOOLEAN|ENUM|JSON)\b/i);
+        if(c)cols.push(c[1]);
+      }
+      if(!cols.length)throw new Error("Could not read columns for SQL table "+m[1]);
+      defs.set(m[1],cols);continue;
+    }
+    m=st.match(/^INSERT\s+(?:IGNORE\s+)?INTO\s+(?:[\x60"' ])?([A-Za-z_][\w]*)(?:[\x60"' ])?\s*(?:\(([^)]*)\))?\s+VALUES\s+([\s\S]+)$/i);
+    if(m)inserts.push({table:m[1],cols:m[2]?splitSqlList(m[2]).map(x=>x.trim().replace(/^[\x60"']|[\x60"']$/g,"")):null,groups:parseValues(m[3])});
+    else if(/^(?:SET\s+|LOCK\s+TABLES\b|UNLOCK\s+TABLES\b|ALTER\s+TABLE\b[\s\S]*\b(?:DISABLE|ENABLE)\s+KEYS\b|DROP\s+TABLE\b|PRAGMA\s+)/i.test(st))continue;
+    else throw new Error("Unsupported SQL statement. Supported: CREATE TABLE and INSERT INTO ... VALUES, plus common MySQL dump setup/lock statements. Other DDL or data statements are not executed.");
+  }
+  if(!inserts.length)throw new Error("No supported INSERT statements found in SQL file");
+  const grouped=new Map();
+  for(const item of inserts){
+    const cols=item.cols||defs.get(item.table);
+    if(!cols||!cols.length)throw new Error("Missing CREATE TABLE column definition for "+item.table);
+    if(item.groups.some(r=>r.length!==cols.length))throw new Error("Column/value count mismatch in "+item.table);
+    if(!grouped.has(item.table))grouped.set(item.table,[]);
+    for(const values of item.groups)grouped.get(item.table).push(Object.fromEntries(cols.map((c,i)=>[c,values[i]])));
+  }
+  const counts={};
+  for(const [table,rows] of grouped)counts[table]=await createAndInsert(db,ds,table,rows,created);
+  return counts;
 }
 async function createAndInsert(db, ds, logical, rows, created) {
   if(!rows.length) throw new Error("No records found in "+logical);
