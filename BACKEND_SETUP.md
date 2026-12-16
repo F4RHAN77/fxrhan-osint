@@ -17,7 +17,7 @@ Uploads are limited to 5 MB. Data stays in the private D1 database. API reads re
 4. Add Worker secrets `ADMIN_KEY` and `API_KEY` (use two different long random values).
 5. Set the Worker route/domain and test `/health`.
 
-The Worker creates its metadata tables automatically on first request. Configure rate limiting in Cloudflare dashboard (recommended: 60 requests/minute per IP for read APIs and 5 imports/hour). Add Cloudflare Access or authenticated admin login before sharing admin access.
+The Worker creates its metadata and rate-limit tables automatically on first request. Built-in D1 rate limits are 100 read requests/minute per IP and 5 imports/hour per IP. Add Cloudflare Access or authenticated admin login before sharing admin access. For deployment, set the D1 database ID in wrangler.toml, then run `npx wrangler deploy` from the repository folder after authenticating Wrangler with your Cloudflare account. Set secrets with `npx wrangler secret put ADMIN_KEY` and `npx wrangler secret put API_KEY` (use different long random values).
 
 ## Endpoints
 - `GET /health` — service status.
