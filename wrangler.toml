@@ -5,4 +5,4 @@ compatibility_date = "2026-12-16"
 [[d1_databases]]
 binding = "DB"
 database_name = "fxrhan-osint-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "cb8de609-4700-4687-9787-301367809e2f"
