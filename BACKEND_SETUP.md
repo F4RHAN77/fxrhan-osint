@@ -1,27 +1,87 @@
-# FXRHAN OSINT
+# FXRHAN OSINT — Backend Setup
 
-App and API: https://fxrhan-osint-api.pagalkudi14447-6d9.workers.dev/ (one Cloudflare Worker, `worker.js`, with D1).
+## Current status (Phase 1)
 
-## Required once
-Cloudflare dashboard > Workers > fxrhan-osint-api > Settings > Variables and Secrets: add a **Secret** `ADMIN_KEY` (long random value). Never commit it.
-`/health` should then show `"admin_key_set": true`.
+This repository currently contains a prototype control API. It is **not yet** the 1–2 GB database conversion service described in the product roadmap.
 
-## Use
-Enter the admin key, choose a file, check the preview, confirm. Create read-only API keys in the same page.
+The current Worker:
+- Uses Cloudflare D1 for metadata and the legacy small-file importer.
+- Supports CSV, JSON arrays / `{ "data": [...] }`, and a restricted SQL subset.
+- Accepts legacy uploads up to 20 MiB through `POST /api/import`.
+- Does not yet support R2 multipart uploads, background conversion jobs, SQLite file parsing, or generated self-hostable API packages.
 
-## API
-Send `X-API-Key` (read) or `X-Admin-Key`.
-- `GET /api/datasets`
-- `GET /api/data/{id}`
-- `GET /api/data/{id}/{table}?q=text&column=value&limit=50&page=2` (limit max 100)
-- Admin: `GET|POST /api/keys`, `DELETE /api/keys/{id}`, `DELETE /api/datasets/{id}?confirm={id}`
+Do not upload large or sensitive production databases to the legacy importer.
 
-## Limits
-- CSV, JSON, SQL (CREATE TABLE + INSERT), SQLite. Files up to 20 MB, parsed in the browser.
-- Max 50 tables, 100 columns, 90,000 rows per import; one row must be under about 500 KB.
-- Search values up to 40 characters (less for non-Latin text). Search scans the table, which uses D1 daily read quota.
-- Not supported: encrypted files, ZIP, XML, PostgreSQL COPY dumps, views, triggers, indexes, column types. BLOBs become placeholders.
-- Rate limit: about 120 API requests per minute per IP (approximate, per Cloudflare location).
+## Required configuration
 
-## Develop
-`npx wrangler deploy` to deploy; `npm i --no-save miniflare@4 && node test.mjs` to test.
+In Cloudflare Dashboard → Workers & Pages → `fxrhan-osint-api` → Settings → Variables and Secrets:
+
+1. Add `ADMIN_KEY` as a **Secret**.
+2. Use a long, randomly generated value.
+3. Never put this value in frontend code, Git, screenshots, or logs.
+
+The health endpoint reports only whether the secret is configured; it never returns the secret:
+
+```http
+GET /health
+```
+
+Expected fields include `database`, `admin_key_set`, `object_storage_configured`, and `conversion_queue_configured`. The last two remain false until the later R2/Queue phase is configured.
+
+## Current API routes
+
+All admin operations use `X-Admin-Key`. Dataset reads use the dataset-specific `X-API-Key` returned once by a successful import, or the admin key.
+
+| Method | Route | Access |
+|---|---|---|
+| GET | `/health` | Public configuration status |
+| GET | `/` | Public service metadata |
+| POST | `/api/import` | Admin; legacy upload, maximum 20 MiB |
+| GET | `/api/datasets` | Admin |
+| GET | `/api/data/{dataset-id}` | Dataset key or admin |
+| GET | `/api/data/{dataset-id}/{table}` | Dataset key or admin |
+| POST | `/api/keys/rotate/{dataset-id}` | Admin |
+| POST | `/api/keys/revoke/{dataset-id}` | Admin |
+
+For table reads, pagination uses `limit` and `offset` (not `page`). Maximum `limit` is 100.
+
+Example:
+
+```bash
+curl -H "X-Admin-Key: $ADMIN_KEY" \
+  https://fxrhan-osint-api.pagalkudi14447-6d9.workers.dev/api/datasets
+```
+
+Example dataset read:
+
+```bash
+curl -H "X-API-Key: $DATASET_API_KEY" \
+  "https://fxrhan-osint-api.pagalkudi14447-6d9.workers.dev/api/data/DATASET_UUID/TABLE_NAME?limit=50&offset=0"
+```
+
+## Current legacy import limits
+
+- CSV: one header row and data rows.
+- JSON: array of objects or an object containing a `data` array.
+- SQL: limited `CREATE TABLE` and `INSERT INTO ... VALUES` subset, plus selected dump setup/lock statements.
+- Maximum file size: 20 MiB.
+- Data is written into D1 tables. This is not the future large-file conversion architecture.
+- SQLite database files, PostgreSQL dumps, full MySQL/MariaDB dump compatibility, XML, ZIP, and encrypted formats are not enabled by this Worker.
+
+The SQL importer is intentionally restrictive. It is not a general SQL execution engine.
+
+## Development and tests
+
+Requires Node.js 20 or later.
+
+```bash
+npm test
+```
+
+Deploy only after tests pass and Cloudflare bindings/secrets have been checked:
+
+```bash
+npx wrangler deploy
+```
+
+Do not add production secrets or database files to the repository.

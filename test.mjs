@@ -1,42 +1,45 @@
-// Run: npm i --no-save miniflare && node test.mjs
-import { Miniflare } from "miniflare";
-import fs from "fs";
-import assert from "assert";
-const src = fs.readFileSync("worker.js", "utf8");
-const mf = new Miniflare({ modules: true, script: src, compatibilityDate: "2026-01-01", d1Databases: ["DB"], bindings: { ADMIN_KEY: "test-admin" }, ratelimits: { RL: { namespace_id: "1001", simple: { limit: 120, period: 60 } } } });
-const call = async (p, o = {}, key = { "X-Admin-Key": "test-admin" }) => {
-  const r = await mf.dispatchFetch("http://x" + p, { method: o.method || "GET", headers: { ...key }, body: o.body && JSON.stringify(o.body) });
-  return [r.status, await r.json()];
-};
-const ui = await (await mf.dispatchFetch("http://x/")).text();
-const P = new Function(ui.split("//PARSERS")[1].split("//END")[0] + "return {parseCSV,parseJSON,parseSQL}")();
-new Function(ui.split("<script>")[1].split("</script>")[0]);
-assert.deepEqual(P.parseCSV('a,b\n1,"x,""y"\n')[0].rows, [["1", 'x,"y']]);
-assert.deepEqual(P.parseJSON('[{"a":1},{"b":{"c":2}}]')[0].rows, [[1, null], [null, '{"c":2}']]);
-const warn = [];
-const sql = "-- c\nSET x=1;\nCREATE TABLE `u` (`id` int(11) NOT NULL, `name` varchar(9), PRIMARY KEY (`id`)) ENGINE=InnoDB;\nINSERT INTO `u` VALUES (1,'O\\'Re;il'),(2,NULL);";
-const tables = P.parseSQL(sql, warn);
-assert.deepEqual(tables[0], { name: "u", columns: ["id", "name"], rows: [[1, "O'Re;il"], [2, null]] });
-assert.equal(warn.length, 1);
-assert.equal((await call("/api/datasets", {}, {}))[0], 401);
-const [, s] = await call("/api/import/start", { method: "POST", body: { name: "t.sql", format: "sql", tables: [{ name: "u", columns: ["id", "name"], rows: 2 }] } });
-assert.equal((await call(`/api/import/${s.id}/finish`, { method: "POST" }))[0], 409);
-assert.equal((await call(`/api/data/${s.id}`))[0], 404);
-assert.equal((await call(`/api/import/${s.id}/chunk`, { method: "POST", body: { table: 0, offset: 0, rows: tables[0].rows } }))[0], 200);
-assert.equal((await call(`/api/import/${s.id}/finish`, { method: "POST" }))[0], 200);
-const [, k] = await call("/api/keys", { method: "POST", body: { name: "r" } });
-const reader = { "X-API-Key": k.key };
-assert.equal((await call(`/api/data/${s.id}/u?q=re%3Bil`, {}, reader))[1].total, 1);
-assert.equal((await call(`/api/data/${s.id}/u?id=2`, {}, reader))[1].rows[0].id, 2);
-assert.equal((await call(`/api/data/${s.id}/u?q=%25`, {}, reader))[1].total, 0);
-assert.equal((await call(`/api/data/${s.id}/u?limit=1&page=2`, {}, reader))[1].rows.length, 1);
-assert.equal((await call(`/api/data/${s.id}/u?zz=1`, {}, reader))[0], 400);
-assert.equal((await call("/api/keys", {}, reader))[0], 403);
-await call(`/api/keys/${k.id}`, { method: "DELETE" });
-assert.equal((await call("/api/datasets", {}, reader))[0], 401);
-assert.equal((await call(`/api/datasets/${s.id}`, { method: "DELETE" }))[0], 400);
-let limited = false;
-for (let i = 0; i < 130; i++) if ((await call("/api/datasets"))[0] === 429) limited = true;
-assert(limited);
-await mf.dispose();
-console.log("ALL TESTS PASSED");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { csvParse, splitSql, splitSqlList, sqlVal, parseValues } from "./worker.js";
+
+test("CSV parser handles quoted commas, escaped quotes and CRLF", () => {
+  const rows = csvParse('id,name,note\r\n1,"Farhan","hello, world"\r\n2,"A ""quoted"" value","line 2"\r\n');
+  assert.deepEqual(rows, [
+    { id: "1", name: "Farhan", note: "hello, world" },
+    { id: "2", name: 'A "quoted" value', note: "line 2" }
+  ]);
+});
+
+test("CSV parser rejects duplicate normalized headers", () => {
+  assert.throws(() => csvParse("first-name,first name\na,b\n"), /unique/);
+});
+
+test("CSV parser rejects unclosed quoted fields", () => {
+  assert.throws(() => csvParse('id,name\n1,"unfinished\n'), /unclosed/);
+});
+
+test("SQL splitter ignores semicolons inside strings and comments", () => {
+  const statements = splitSql("/* header; */ INSERT INTO t VALUES ('a;b'); -- tail;\nSELECT 2;");
+  assert.equal(statements.length, 2);
+  assert.match(statements[0], /a;b/);
+  assert.equal(statements[1], "SELECT 2");
+});
+
+test("SQL list splitter respects nested parentheses and quoted commas", () => {
+  assert.deepEqual(splitSqlList("id, VARCHAR(20), COALESCE('a,b', 'c')"), [
+    "id", "VARCHAR(20)", "COALESCE('a,b', 'c')"
+  ]);
+});
+
+test("SQL values parse NULL, numbers and escaped strings", () => {
+  assert.equal(sqlVal("NULL"), null);
+  assert.equal(sqlVal("42"), 42);
+  assert.equal(sqlVal("'O''Reilly'"), "O'Reilly");
+  assert.deepEqual(parseValues("(1,'alpha'),(2,'beta;gamma')"), [
+    [1, "alpha"], [2, "beta;gamma"]
+  ]);
+});
+
+test("SQL parser rejects unsupported unquoted expressions", () => {
+  assert.throws(() => sqlVal("CURRENT_TIMESTAMP"), /Unsupported SQL value/);
+});
